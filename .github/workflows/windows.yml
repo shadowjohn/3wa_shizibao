@@ -1,0 +1,65 @@
+name: Windows x64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        with:
+          dotnet-version: '10.0.401'
+      - name: Build the portable package
+        shell: cmd
+        run: build.bat
+      - name: Test the packaged EXE over localhost
+        id: smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'artifacts/win-x64/shizibao.exe').Path
+          [xml]$project = Get-Content -Raw Shizibao.csproj
+          $version = [string]$project.Project.PropertyGroup[0].InformationalVersion
+          if ($version -notmatch '^\d{8}\.\d{3}$') { throw 'Invalid display version' }
+          if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -cne $version) {
+            throw 'EXE product version does not match project version'
+          }
+          $stdout = Join-Path $env:RUNNER_TEMP 'shizibao.stdout.log'
+          $stderr = Join-Path $env:RUNNER_TEMP 'shizibao.stderr.log'
+          $process = Start-Process -FilePath $exe -WorkingDirectory $env:RUNNER_TEMP -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 45 -and !$process.HasExited; $i++) {
+              try {
+                $health = Invoke-RestMethod 'http://localhost:17400/health' -TimeoutSec 1
+                if ($health.ok -and $health.version -ceq $version) { $ready = $true; break }
+              } catch { }
+              Start-Sleep -Milliseconds 250
+            }
+            if (!$ready) { throw 'OCR did not report the expected version after warmup' }
+            .\smoke.ps1
+            "version=$version" >> $env:GITHUB_OUTPUT
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue; $null = $process.WaitForExit(5000) }
+            Get-Content -LiteralPath $stdout,$stderr -ErrorAction SilentlyContinue
+          }
+      - name: Upload the tested Windows bundle
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: shizibao-${{ steps.smoke.outputs.version }}-win-x64
+          path: artifacts/win-x64/
+          if-no-files-found: error
+          retention-days: 30

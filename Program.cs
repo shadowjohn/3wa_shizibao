@@ -83,7 +83,7 @@ using var pageReader = new StreamReader(page);
 var html = await pageReader.ReadToEndAsync();
 app.MapGet("/", () => Results.Content(html, "text/html; charset=utf-8"));
 app.MapGet("/index.html", () => Results.Content(html, "text/html; charset=utf-8"));
-app.MapGet("/health", () => Results.Json(new { ok = true, provider = "CPU", model = "PP-OCRv6 Tiny" }));
+app.MapGet("/health", () => Results.Json(new { ok = true, provider = "CPU", model = "PP-OCRv6 Tiny", version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion }));
 app.MapPost("/ocr", async Task<IResult> (HttpContext ctx) =>
 {
     if (!await slot.WaitAsync(0, ctx.RequestAborted))

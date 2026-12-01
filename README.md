@@ -36,6 +36,8 @@ Invoke-RestMethod http://localhost:17400/ocr -Method Post -ContentType 'applicat
 
 在 Windows x64、.NET 10 SDK 環境執行 `build.bat`。建置時從 NuGet 與 RapidOCR 的固定版本來源取得依賴，使用套件鎖與 SHA-256 驗證模型；部署後無需下載。要搬移時，把 `shizibao.exe` 與 `models` 目錄一併複製。v5 方向分類 ONNX 是目前函式庫初始化需要的檔案，執行時停用方向分類。
 
-啟動後執行 `powershell -NoProfile -File .\smoke.ps1`。測試會產生一般繁中／英文文件圖，驗證圖檔、Base64、Data URL、座標與錯誤回應，不修改系統設定。
+啟動後執行 `powershell -NoProfile -File .\smoke.ps1`。測試使用固定的合成繁中／英文文件圖，驗證圖檔、Base64、Data URL、座標與錯誤回應，不修改系統設定。
 
 模型與依賴：[PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) · [RapidOCR 模型來源](https://github.com/RapidAI/RapidOCR/blob/main/python/rapidocr/default_models.yaml) · [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [SkiaSharp](https://github.com/mono/SkiaSharp)。
+
+GitHub [Actions](https://github.com/shadowjohn/3wa_shizibao/actions/workflows/windows.yml) 會建置與實測 Windows x64 版。main 或手動執行成功後，可在該次執行的 Artifacts 下載含版號的 EXE＋模型，保留 30 天。PR 只建置及測試，不上傳成品。

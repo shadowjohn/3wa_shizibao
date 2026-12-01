@@ -1,20 +1,8 @@
 param([string]$BaseUrl='http://localhost:17400')
 $ErrorActionPreference='Stop'
 function Assert($yes,[string]$message){ if(!$yes){throw $message} }
-Add-Type -AssemblyName System.Drawing
-$img=Join-Path ([IO.Path]::GetTempPath()) ("shizibao-doc-$([guid]::NewGuid()).png")
-$bmp=[Drawing.Bitmap]::new(960,420)
-$g=[Drawing.Graphics]::FromImage($bmp)
-$font=[Drawing.Font]::new('Microsoft JhengHei',38,[Drawing.FontStyle]::Bold,[Drawing.GraphicsUnit]::Pixel)
-try {
-  $g.Clear([Drawing.Color]::White)
-  $g.TextRenderingHint=[Drawing.Text.TextRenderingHint]::AntiAliasGridFit
-  $zh=-join (0x81fa,0x4e2d,0x5de5,0x4f5c,0x65e5,0x8a8c | ForEach-Object {[char]$_})
-  $g.DrawString($zh,$font,[Drawing.Brushes]::Black,60,75)
-  $g.DrawString('Local OCR test 2026',$font,[Drawing.Brushes]::Black,60,215)
-  $bmp.Save($img,[Drawing.Imaging.ImageFormat]::Png)
-} finally { $font.Dispose(); $g.Dispose(); $bmp.Dispose() }
-try {
+$img=Join-Path $PSScriptRoot 'tests\ocr-sample.png'
+$zh=-join (0x81fa,0x4e2d,0x5de5,0x4f5c,0x65e5,0x8a8c | ForEach-Object {[char]$_})
   $page=Invoke-WebRequest "$BaseUrl/index.html"
   Assert ($page.StatusCode -eq 200 -and $page.Content.Contains("fetch('/ocr'")) 'AJAX test page missing'
   $blocked=curl.exe -sS -o NUL -w '%{http_code}' -H 'Origin: https://example.invalid' "$BaseUrl/health"
@@ -42,4 +30,3 @@ try {
   $status=curl.exe -sS -o NUL -w '%{http_code}' -H 'Content-Type: image/png' --data-binary 'not an image' "$BaseUrl/ocr"
   Assert ($status -eq '400') 'Invalid image must return 400'
   [pscustomobject]@{ok=$true;text=$a.text;multipart_ms=$a.elapsed_ms;base64_ms=$b.elapsed_ms;data_url_ms=$c.elapsed_ms;lines=$a.lines} | ConvertTo-Json -Depth 8
-} finally { Remove-Item -LiteralPath $img -ErrorAction SilentlyContinue }
