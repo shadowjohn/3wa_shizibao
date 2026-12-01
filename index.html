@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拾字寶｜本機 OCR</title>
+<style>
+:root{font:16px/1.6 system-ui,"Microsoft JhengHei",sans-serif;color:#18322c;background:#f0f5f0}
+*{box-sizing:border-box}body{margin:0}main{max-width:1180px;margin:auto;padding:36px 20px}h1{font-size:clamp(2rem,5vw,3.5rem);line-height:1;margin:.25em 0}.eyebrow{letter-spacing:.16em;color:#29634e;font-size:.76rem;font-weight:750}
+.muted{color:#46645a}.panel{border:1px solid #cddbd0;background:#fff;border-radius:18px;padding:20px;min-width:0}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;margin-top:16px}
+#drop{border:2px dashed #98b5a5;border-radius:12px;padding:18px;background:#f7fbf7}
+#drop.active{background:#deefe4}input,button,textarea,select{font:inherit}button{color:white;background:#21674d;border:0;border-radius:8px;padding:8px 16px;cursor:pointer}button:disabled{opacity:.55;cursor:wait}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid #7daa26;outline-offset:2px}
+canvas{width:100%;height:auto;display:block;margin-top:14px;border-radius:8px}canvas[hidden]{display:none}
+textarea{width:100%;min-height:76px;border:1px solid #a9bfb0;border-radius:8px;padding:8px;margin:8px 0}
+#text,#json{white-space:pre-wrap;overflow-wrap:anywhere;background:#f2f6f2;padding:12px;border-radius:10px;min-height:48px;margin-top:8px}h2{margin-top:0}
+#status{min-height:28px}.row{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}details{margin-top:12px}summary{cursor:pointer}
+@media(max-width:720px){.grid{grid-template-columns:1fr}main{padding-top:20px}}
+</style></head>
+<body><main>
+<div class="eyebrow">3WA ／ LOCAL OCR</div><h1>拾字寶</h1>
+<p class="muted">圖片不離開本機。用 CPU 讀出每行文字，並標在原圖上。</p>
+<div class="grid">
+<section class="panel"><h2>傳張圖試試</h2>
+<form id="form"><div id="drop"><label for="image">拖曳或選擇 PNG、JPEG、WebP（10 MiB 以內）</label><br><input id="image" type="file" accept="image/png,image/jpeg,image/webp"></div>
+<div class="row"><label for="mode">送出方式</label><select id="mode"><option value="file">圖片檔</option><option value="base64">Base64 JSON</option></select><button id="send">開始辨識</button></div></form>
+<details><summary>貼上 Base64</summary><label for="data">支援純 Base64 或 Data URL</label><textarea id="data" spellcheck="false"></textarea><button id="sendData" type="button">辨識 Base64</button></details>
+<canvas id="canvas" aria-label="原圖與辨識框" hidden></canvas></section>
+<section class="panel"><h2>辨識結果</h2><div id="status" role="status" class="muted">等候圖片</div><pre id="text"></pre><details><summary>原始 JSON</summary><pre id="json"></pre></details></section></div>
+</main><script>
+const $=x=>document.getElementById(x);
+const source=$('image'), canvas=$('canvas'), g=canvas.getContext('2d'), status=$('status');
+let file;
+source.onchange=()=>{file=source.files[0];if(file)status.textContent='已選擇 '+file.name};
+for(const e of ['dragover','dragleave','drop']) $('drop').addEventListener(e,ev=>{
+ ev.preventDefault(); $('drop').classList.toggle('active',e==='dragover');
+ if(e==='drop'){file=ev.dataTransfer.files[0];if(file){source.value='';status.textContent='已選擇 '+file.name}}
+});
+const dataUrl=f=>new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(f)});
+async function run(body, preview){
+ $('send').disabled=$('sendData').disabled=true; $('text').textContent=$('json').textContent=''; canvas.hidden=true;
+ status.textContent='辨識中…';
+ try {
+   const options={method:'POST',body};
+   if(typeof body==='string')options.headers={'Content-Type':'application/json'};
+   const response=await fetch('/ocr',options);
+   const result=await response.json();
+   if(!response.ok || !result.ok)throw Error(result.message || 'OCR 失敗');
+   $('text').textContent=result.text || '沒找到文字';
+   $('json').textContent=JSON.stringify(result,null,2);
+   status.textContent=result.lines.length+' 行・'+result.elapsed_ms+' ms';
+   if(preview){
+     try{
+       const bmp=await createImageBitmap(preview,{imageOrientation:'none'});
+       canvas.width=result.width;canvas.height=result.height;
+       g.drawImage(bmp,0,0,result.width,result.height);bmp.close();
+       g.lineWidth=Math.max(2,result.width/400);g.strokeStyle='#05ae67';
+       for(const line of result.lines){g.beginPath();line.polygon.forEach((p,i)=>i?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.closePath();g.stroke()}
+       canvas.hidden=false;
+     }catch{status.textContent+='（無預覽）'}
+   }
+ }catch(e){status.textContent=e.message || '無法辨識圖片'}
+ finally{$('send').disabled=$('sendData').disabled=false}
+}
+$('form').onsubmit=async e=>{
+ e.preventDefault();if(!file){status.textContent='請先選圖';return}
+ if(file.size>10*1024*1024){status.textContent='圖片超過 10 MiB';return}
+ if($('mode').value==='file'){const d=new FormData();d.append('image',file);await run(d,file)}
+ else try{await run(JSON.stringify({image_base64:await dataUrl(file)}),file)}catch{status.textContent='讀圖失敗'}
+};
+$('sendData').onclick=()=>{const value=$('data').value.trim();if(!value){status.textContent='請貼上 Base64';return}if(value.length>14*1024*1024){status.textContent='Base64 太大';return}run(JSON.stringify({image_base64:value}))};
+</script></body></html>
